@@ -135,6 +135,14 @@ The site lives in the **zion-musicians** GitHub repository, and Netlify is linke
 Don't drag folders onto Netlify's Deploys page any more. A manual upload would be replaced by the next push from GitHub.
 To undo a bad change: in Netlify **Deploys**, open an earlier deploy and click **Publish deploy**. Then fix or revert the change in GitHub.
 
+## Database updates
+
+Some new features need a small change to the database. Each comes as a file in `supabase/` named `update-…sql`. Run each one once, in date order: Supabase → **SQL Editor** → **New query** → paste the file → **Run**. They are safe to run twice. (`schema.sql` already includes them all, for a brand-new setup.)
+
+| File | Adds |
+|---|---|
+| `update-2026-11-song-additions.sql` | Musicians can add songs and sample links to a service's song list |
+
 ## Optional: use the church's own web address
 
 To use something like `musicians.zioncamas.org`: in Netlify, open **Domain management**, then **Add a domain**, and follow its DNS instructions with whoever manages the church domain. Then add the new address to Supabase **URL Configuration** (Step 5) as well.

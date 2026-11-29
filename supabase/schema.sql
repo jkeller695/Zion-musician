@@ -44,6 +44,8 @@ create table if not exists public.signups       (id text primary key, data jsonb
 create table if not exists public.hymns         (id text primary key, data jsonb not null, updated_at timestamptz not null default now());
 create table if not exists public.unavail       (id text primary key, data jsonb not null, updated_at timestamptz not null default now());
 create table if not exists public.unavail_named (id text primary key, data jsonb not null, updated_at timestamptz not null default now());
+--   hymn_adds      songs and sample links musicians add to a service's song list
+create table if not exists public.hymn_adds     (id text primary key, data jsonb not null check (pg_column_size(data) < 4000), updated_at timestamptz not null default now());
 
 -- ---------- Access rules ----------
 alter table public.members       enable row level security;
@@ -52,12 +54,13 @@ alter table public.signups       enable row level security;
 alter table public.hymns         enable row level security;
 alter table public.unavail       enable row level security;
 alter table public.unavail_named enable row level security;
+alter table public.hymn_adds     enable row level security;
 
 -- Start clean so this file can be re-run safely.
 do $$ declare r record; begin
   for r in select policyname, tablename from pg_policies
            where schemaname = 'public'
-             and tablename in ('members','services','signups','hymns','unavail','unavail_named')
+             and tablename in ('members','services','signups','hymns','unavail','unavail_named','hymn_adds')
   loop execute format('drop policy %I on public.%I', r.policyname, r.tablename); end loop;
 end $$;
 
@@ -93,11 +96,21 @@ create policy unavail_own on public.unavail for all to authenticated
   using (public.is_member() and (id = auth.uid()::text or public.is_director()))
   with check (public.is_member() and id = auth.uid()::text);
 
+-- Song additions: everyone on the list sees them and can add as themselves;
+-- musicians remove only their own, directors remove or change any.
+create policy hymn_adds_read on public.hymn_adds for select to authenticated using (public.is_member());
+create policy hymn_adds_add on public.hymn_adds for insert to authenticated
+  with check (public.is_member() and data ->> 'uid' = auth.uid()::text);
+create policy hymn_adds_remove on public.hymn_adds for delete to authenticated
+  using (data ->> 'uid' = auth.uid()::text or public.is_director());
+create policy hymn_adds_dir_update on public.hymn_adds for update to authenticated
+  using (public.is_director()) with check (public.is_director());
+
 -- ---------- Live updates ----------
 -- Lets every open copy of the site refresh as soon as someone signs up.
 do $$ declare t text; begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-    foreach t in array array['services','signups','hymns','unavail','unavail_named'] loop
+    foreach t in array array['services','signups','hymns','unavail','unavail_named','hymn_adds'] loop
       if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
         execute format('alter publication supabase_realtime add table public.%I', t);
       end if;

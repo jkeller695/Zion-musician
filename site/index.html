@@ -139,6 +139,39 @@ input,select,textarea{font:inherit;font-size:14px;color:var(--fg);background:var
 .hyread li{display:grid;grid-template-columns:120px 64px 1fr;gap:8px;align-items:baseline;min-width:0}
 .hyread .hn,.hnum{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .hyform{display:flex;flex-direction:column;gap:10px}
+.songpanel{display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:10px}
+.hyread.songs li.added{background:var(--sunk);border-radius:6px;padding:4px 6px}
+.hyread .st{min-width:0}
+.hyread .by{font-size:12px;color:var(--muted);font-style:italic}
+.hyread .sample{display:block;font-size:13px;margin-top:2px}
+.hyread .sample a,.orphans a{color:var(--accent);font-weight:600}
+.addacts{display:inline-flex;gap:4px;flex-wrap:wrap}
+.addacts .btn.link{font-size:12px;padding:0 4px}
+.btn.link.danger{color:var(--danger)}
+.orphans{display:flex;flex-direction:column;gap:2px;font-size:13px}
+.songadd{display:flex;flex-direction:column;gap:8px;background:var(--sunk);border:1px solid var(--line);border-radius:8px;padding:10px}
+.songadd .sagrid{display:grid;grid-template-columns:minmax(0,1.2fr) 90px 80px minmax(0,2fr);gap:8px}
+@media (max-width:560px){.songadd .sagrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+#printarea{display:none}
+@media print{
+  @page{margin:0.6in}
+  html,body{background:#fff!important;color:#000!important}
+  body{padding:0!important}
+  .wrap,.toast{display:none!important}
+  #printarea{display:block!important;color:#000;font-family:var(--body);font-size:11.5pt;line-height:1.35}
+  #printarea .p-eyebrow{font-size:9pt;letter-spacing:.08em;text-transform:uppercase;font-weight:600}
+  #printarea h1{font-family:var(--display);font-size:22pt;margin:2pt 0 2pt}
+  #printarea .p-when{font-size:11pt}
+  #printarea .p-note{margin:8pt 0 0;font-style:italic}
+  #printarea table{width:100%;border-collapse:collapse;margin-top:12pt}
+  #printarea th{font-size:8.5pt;text-transform:uppercase;letter-spacing:.05em;text-align:left;border-bottom:1.5pt solid #000;padding:4pt}
+  #printarea td{border-bottom:.5pt solid #999;padding:5pt 4pt;vertical-align:top;text-align:left}
+  #printarea tr{break-inside:avoid}
+  #printarea .p-num{white-space:nowrap;font-variant-numeric:tabular-nums}
+  #printarea .p-link,#printarea .p-by,#printarea footer{font-size:8.5pt;color:#333}
+  #printarea .p-roster{margin-top:12pt;font-size:10pt}
+  #printarea footer{margin-top:16pt}
+}
 .ss{border:1px solid var(--line);border-radius:8px;background:var(--sunk)}
 .ss>summary{cursor:pointer;padding:8px 10px;font-weight:600;font-size:14px;list-style-position:inside}
 .ssbody{display:flex;flex-direction:column;gap:8px;padding:0 10px 10px}
@@ -297,6 +330,7 @@ input,select,textarea{font:inherit;font-size:14px;color:var(--fg);background:var
   </div>
 </div>
 <div class="toast" id="toast" hidden></div>
+<section id="printarea" aria-hidden="true"></section>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
@@ -374,7 +408,7 @@ function suggestions(){
 /* ---------- state ---------- */
 const S = { services:new Map(), signups:new Map(), me:null, admin:false, filter:"all", weeks:12,
   pending:null, editing:null, names:{}, live:false, myName:"", people:[],
-  view:"services", hymns:new Map(), hyEditing:null, hyDraft:null, unavail:new Map(), named:new Map(), calMonth:D(TODAY.getUTCFullYear(), TODAY.getUTCMonth()+(add(TODAY,7).getUTCMonth()!==TODAY.getUTCMonth()?2:1), 1) };
+  view:"services", hymns:new Map(), hyEditing:null, hyDraft:null, adds:new Map(), addsMissing:false, songOpen:null, songForm:null, songDraft:null, unavail:new Map(), named:new Map(), calMonth:D(TODAY.getUTCFullYear(), TODAY.getUTCMonth()+(add(TODAY,7).getUTCMonth()!==TODAY.getUTCMonth()?2:1), 1) };
 let db = null;
 const ROLE_LABEL = Object.fromEntries(ROLES);
 const slug = n => "n-" + n.toLowerCase().trim().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,60);
@@ -473,10 +507,14 @@ function card(s){
   return `<article class="card" style="--lc:${s.lc}"><div class="stripe" aria-hidden="true"></div><div class="cbody">
     <div class="chead"><div><div class="when">${fmtDay(dt)} · ${fmtTime(s.time)}</div><h3 class="title">${esc(s.name)}</h3></div>${status}</div>
     <div class="meta"><span class="season"><i></i>${esc(s.season)}</span>${s.alt?`<span>· ${esc(s.alt)}</span>`:""}${s.kind==="special"?`<span class="tag">Special service</span>`:""}</div>
-    ${s.note?`<div class="note">${esc(s.note)}</div>`:""}${hymnLine(s)}${outLine}
+    ${s.note?`<div class="note">${esc(s.note)}</div>`:""}${hymnLine(s)}${songToggle(s)}${outLine}
     <div class="slots">${slots}</div>${confirm}${adminBtns}${edit}</div></article>`;
 }
 
+function songToggle(s){
+  const open = S.songOpen===s.id, n = songList(s.id).rows.length;
+  return `<div class="row"><button type="button" class="btn small" data-sact="toggle" data-svc="${s.id}" aria-expanded="${open}">${open?"Hide song list":`Song list${n?` (${n})`:""}`}</button></div>${open?songPanelHtml(s,"sched"):""}`;
+}
 function editor(s){
   return `<form class="edit" data-svc="${s.id}"><div class="steppers">${ROLES.map(([r,l])=>
     `<label class="stepper">${l}<input type="number" min="0" max="8" id="e-${r}" value="${s.slots[r]}"></label>`).join("")}</div>
@@ -615,6 +653,150 @@ function hymnLine(s){
   if (!items.length) return "";
   return `<div class="hyline"><span class="r">Hymns</span> ${items.map(i=>`<span title="${esc(labelOf(i))}">${i.num?hymnLabel(i)+" ":""}${esc(i.title||"")}${listenLink(i)?" "+listenLink(i):""}</span>`).join('<span class="sep">·</span>')}</div>`;
 }
+/* ---------- Song list: everyone sees it, musicians add songs or sample links ----------
+   The director's hymns stay as they are; additions live in their own table
+   (hymn_adds) and show labelled with who added them. Musicians remove only their
+   own additions; directors remove any, or move a suggested song into the list. */
+const tkey = it => `${it.book||"ELW"}|${String(it.num||"").trim()}|${String(it.title||"").trim().toLowerCase()}`;
+const whoAdded = a => a.uid && a.uid===S.me ? "you" : (a.name || "a musician");
+function addsFor(sid){
+  return [...S.adds.entries()].filter(([,a])=>a && a.service===sid).map(([id,a])=>({...a, _id:id}))
+    .sort((x,y)=>String(x.at||"").localeCompare(String(y.at||"")));
+}
+function songList(sid){
+  const items = (S.hymns.get(sid)?.items||[]).filter(i=>i.num||i.title).map(i=>({...i, _samples:[]}));
+  const byKey = new Map(items.map(i=>[tkey(i), i]));
+  const extra = [], orphans = [];
+  for (const a of addsFor(sid)) {
+    if (a.kind==="link") { const t = byKey.get(a.target); if (t) t._samples.push(a); else orphans.push(a); }
+    else extra.push({place:a.place||"Special Music", book:a.book||"ELW", num:a.num||"", title:a.title||"", note:a.note||"", link:a.link||"", slot:"add-"+a._id, _add:a, _samples:[]});
+  }
+  return { rows: ordered([...items, ...extra]), orphans };
+}
+function addActs(a){
+  const mine = a.uid && a.uid===S.me, btns = [];
+  if (S.admin && a.kind==="hymn") btns.push(`<button type="button" class="btn link" data-sact="promote" data-id="${esc(a._id)}">Add to service list</button>`);
+  if (S.admin || mine) btns.push(`<button type="button" class="btn link danger" data-sact="unadd" data-id="${esc(a._id)}">${mine?"Remove mine":"Remove"}</button>`);
+  return btns.length ? ` <span class="addacts">${btns.join("")}</span>` : "";
+}
+function sampleHtml(a){
+  const u = safeUrl(a.link); if (!u) return "";
+  return `<span class="sample"><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">▶ Sample</a> <span class="by">from ${esc(whoAdded(a))}${a.note?` · ${esc(a.note)}`:""}</span>${addActs(a)}</span>`;
+}
+function songRowHtml(it){
+  const a = it._add;
+  return `<li class="${a?"added":""}"><span class="r">${esc(labelOf(it))}</span><span class="hn">${it.num?hymnLabel(it):""}</span>
+    <span class="st"><b>${esc(it.title||"")}</b>${it.note?` <span class="muted">· ${esc(it.note)}</span>`:""}${listenLink(it)?` ${listenLink(it)}`:""}${a?` <span class="by">added by ${esc(whoAdded(a))}</span>${addActs(a)}`:""}${it._samples.map(sampleHtml).join("")}</span></li>`;
+}
+function songFormHtml(s, rows, where){
+  const d = S.songDraft || {}, targets = rows.filter(r=>!r._add);
+  const kind = targets.length ? (d.kind || "link") : "hymn";
+  const tgt = d.target || (targets[0] ? tkey(targets[0]) : "");
+  return `<form class="songadd" data-svc="${s.id}" data-where="${where}">
+    <label class="f">What are you adding?
+      <select data-f="kind"><option value="link" ${kind==="link"?"selected":""} ${targets.length?"":"disabled"}>A sample link for a song on the list</option><option value="hymn" ${kind==="hymn"?"selected":""}>A song that isn't on the list</option></select></label>
+    ${kind==="link"
+      ? `<label class="f">Which song<select data-f="target">${targets.map(t=>`<option value="${esc(tkey(t))}" ${tgt===tkey(t)?"selected":""}>${esc(labelOf(t))}: ${t.num?hymnLabel(t)+" ":""}${esc(t.title||"")}</option>`).join("")}</select></label>`
+      : `<div class="sagrid">
+          <label class="f">Where in the service<select data-f="place">${PLACES.map(p=>`<option ${(d.place||"Special Music")===p?"selected":""}>${esc(p)}</option>`).join("")}</select></label>
+          <label class="f">Hymnal<select data-f="book">${HYMNALS.map(b=>`<option ${(d.book||"ELW")===b?"selected":""}>${b}</option>`).join("")}</select></label>
+          <label class="f">Number<input data-f="num" inputmode="numeric" maxlength="10" value="${esc(d.num||"")}" placeholder="#"></label>
+          <label class="f">Title<input data-f="title" maxlength="120" value="${esc(d.title||"")}" placeholder="Song title"></label></div>`}
+    <label class="f">Link to a recording or sample${kind==="link"?"":" (optional)"}<input data-f="link" type="url" inputmode="url" maxlength="500" value="${esc(d.link||"")}" placeholder="https://youtu.be/…"></label>
+    <label class="f">Note (optional)<input data-f="note" maxlength="120" value="${esc(d.note||"")}" placeholder="e.g. key of G, verses 1–3"></label>
+    <div class="row"><button class="btn primary small" type="submit">Add to song list</button><button class="btn small" type="button" data-sact="cancelform">Cancel</button></div></form>`;
+}
+function songPanelHtml(s, where){
+  const { rows, orphans } = songList(s.id), formOpen = S.songForm === s.id+"|"+where;
+  const list = rows.length ? `<ol class="hyread songs">${rows.map(songRowHtml).join("")}</ol>`
+    : `<p class="muted" style="margin:0">${S.admin?"No hymns yet.":"Hymns haven't been chosen yet."}</p>`;
+  const orph = orphans.length ? `<div class="orphans"><span class="r">Other links</span>${orphans.map(sampleHtml).join("")}</div>` : "";
+  const canAdd = !!S.me && !S.addsMissing;
+  const btns = `<div class="row">${canAdd && !formOpen ? `<button type="button" class="btn small" data-sact="form" data-svc="${s.id}" data-where="${where}">+ Add a song or link</button>` : ""}${rows.length ? `<button type="button" class="btn small" data-sact="print" data-svc="${s.id}">Print song list</button>` : ""}</div>`;
+  const missing = S.addsMissing && S.admin ? `<p class="muted" style="margin:0;font-size:13px">Musicians can't add songs yet: run <code>supabase/update-2026-11-song-additions.sql</code> in Supabase (see DEPLOY.md).</p>` : "";
+  return `<div class="songpanel">${list}${orph}${formOpen ? songFormHtml(s, rows, where) : ""}${btns}${missing}</div>`;
+}
+function readSongDraft(f){
+  const d = {}; if (!f) return S.songDraft || {};
+  f.querySelectorAll("[data-f]").forEach(el => d[el.dataset.f] = el.value.trim());
+  return d;
+}
+async function addSong(f){
+  const d = readSongDraft(f), sid = f.dataset.svc;
+  const kind = f.querySelector('[data-f="kind"]')?.value || d.kind || "hymn";
+  const link = d.link ? safeUrl(d.link) : "";
+  if (d.link && !link) { toast("That link doesn't look right. Paste a web address that starts with https://"); return; }
+  let data;
+  if (kind === "link") {
+    if (!link) { toast("Paste the link to the recording first."); return; }
+    data = { kind:"link", target:d.target, link, note:(d.note||"").slice(0,120) };
+  } else {
+    if (!d.title && !d.num) { toast("Type the song's title or number."); return; }
+    data = { kind:"hymn", place:d.place||"Special Music", book:d.book||"ELW", num:(d.num||"").slice(0,10), title:(d.title||"").slice(0,120), link, note:(d.note||"").slice(0,120) };
+  }
+  data = { ...data, service:sid, uid:S.me, name:S.myName||"", at:new Date().toISOString() };
+  const id = `${sid}~${Date.now().toString(36)}${Math.random().toString(36).slice(2,6)}`;
+  try {
+    if (S.live) { const ok = await db.doc("hymn_adds/"+id).create(data); if (!ok) throw {code:"unavailable"}; }
+    S.adds.set(id, data); S.songForm = null; S.songDraft = null;
+    toast(kind==="link" ? "Link added. Everyone can see it now." : "Song added. Everyone can see it now.");
+  } catch (err) { fail(err); }
+  render();
+}
+async function unadd(id){
+  try { if (S.live) await db.doc("hymn_adds/"+id).delete(); S.adds.delete(id); toast("Removed."); } catch (err) { fail(err); }
+  render();
+}
+async function promote(id){
+  const a = S.adds.get(id); if (!a) return;
+  const cur = S.hymns.get(a.service) || {}, items = cur.items || [];
+  const n = 1 + Math.max(0, ...items.filter(i=>/^x\d+$/.test(i.slot||"")).map(i=>Number(i.slot.slice(1))));
+  const it = { slot:"x"+n, place:a.place||"Special Music", book:a.book||"ELW", num:a.num||"", title:a.title||"", note:a.note||"" };
+  if (a.link) it.link = a.link;
+  const doc = { ...cur, items:[...items, it], updatedAt:new Date().toISOString() };
+  try {
+    if (S.live) { await db.doc("hymns/"+a.service).set(doc); await db.doc("hymn_adds/"+id).delete(); }
+    S.hymns.set(a.service, doc); S.adds.delete(id);
+    toast(`${a.title||"Song"} is now on the service list.`);
+  } catch (err) { fail(err); }
+  render();
+}
+const shortUrl = u => { try { const x = new URL(u); const s = (x.hostname.replace(/^www\./,"") + x.pathname + x.search).replace(/\/$/,""); return s.length > 60 ? s.slice(0,57)+"…" : s; } catch { return u; } };
+function printSongs(s){
+  const { rows, orphans } = songList(s.id), dt = parse(s.date);
+  const linkLines = r => [r.link, ...r._samples.map(a=>a.link)].map(safeUrl).filter(Boolean).map(u=>`<div class="p-link">Listen: ${esc(shortUrl(u))}</div>`).join("");
+  const roster = [];
+  for (const [r,l] of ROLES) { const who = []; for (let n=1; n<=s.slots[r]; n++) { const su = S.signups.get(slotId(s.id,r,n)); if (su) who.push(su.example||su.name||S.names[su.uid]||"A musician"); } if (s.slots[r] && who.length) roster.push(`<b>${l}${who.length>1?"s":""}:</b> ${esc(who.join(", "))}`); }
+  const long = dt.toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric",year:"numeric",timeZone:"UTC"});
+  $("printarea").innerHTML = `<div class="p-eyebrow">Zion Lutheran Church · Camas</div>
+    <h1>${esc(s.name)}</h1><div class="p-when">${esc(long)} · ${esc(fmtTime(s.time))} · ${esc(s.season)}</div>
+    ${s.note?`<p class="p-note">${esc(s.note)}</p>`:""}
+    <table><thead><tr><th>Part of service</th><th>Hymn</th><th>Title</th><th>Notes</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr><td>${esc(labelOf(r))}</td><td class="p-num">${r.num?esc((r.book||"ELW")+" "+r.num):""}</td><td><b>${esc(r.title||"")}</b>${r._add?`<div class="p-by">Added by ${esc(r._add.name||"a musician")}</div>`:""}</td><td>${esc(r.note||"")}${linkLines(r)}</td></tr>`).join("")}
+    </tbody></table>
+    ${orphans.length?`<p class="p-by">Other links: ${orphans.map(a=>esc(shortUrl(safeUrl(a.link)))).join(" · ")}</p>`:""}
+    ${roster.length?`<p class="p-roster">${roster.join(" &nbsp;·&nbsp; ")}</p>`:""}
+    <footer>Printed ${esc(new Date().toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}))} from zion-musicians.netlify.app</footer>`;
+  try { window.print(); } catch { toast("Printing isn't available here. Use your browser's Print command."); }
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-sact]"); if (!b) return;
+  const a = b.dataset.sact;
+  if (a==="toggle") { S.songOpen = S.songOpen===b.dataset.svc ? null : b.dataset.svc; if (!S.songOpen) S.songForm = null; render(); }
+  else if (a==="form") { S.songForm = b.dataset.svc+"|"+b.dataset.where; S.songDraft = null; render(); [...document.querySelectorAll(".songadd")].find(f=>f.dataset.svc===b.dataset.svc && f.dataset.where===b.dataset.where)?.querySelector("select")?.focus(); }
+  else if (a==="cancelform") { S.songForm = null; S.songDraft = null; render(); }
+  else if (a==="print") { const s = serviceList().find(x=>x.id===b.dataset.svc); if (s) printSongs(s); }
+  else if (a==="unadd") { if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Tap again to remove"; return; } unadd(b.dataset.id); }
+  else if (a==="promote") promote(b.dataset.id);
+});
+document.addEventListener("input", e => { const f = e.target.closest?.(".songadd"); if (f) S.songDraft = readSongDraft(f); });
+document.addEventListener("change", e => {
+  const f = e.target.closest?.(".songadd"); if (!f) return;
+  S.songDraft = readSongDraft(f);
+  if (e.target.dataset.f === "kind") render();
+});
+document.addEventListener("submit", e => { if (!e.target.classList.contains("songadd")) return; e.preventDefault(); addSong(e.target); });
+
 /* ---------- Sundays & Seasons suggestions ----------
    The director opens the day in Sundays & Seasons (their own login), copies the
    Music suggestions and pastes them here. Nothing is fetched from that site, and
@@ -721,21 +903,18 @@ function rowHtml(r){
 function renderHymns(){
   $("hy-intro").textContent = S.admin
     ? "Enter the hymns for each service. Use “Add hymn” for anything beyond the standard six. Type a hymn number and the title fills in if Zion has sung it before. Musicians see these on the Schedule."
-    : "Hymns chosen for upcoming services. The director adds and updates these.";
+    : "Hymns chosen for upcoming services. Tap “+ Add a song or link” to share a recording or suggest a song. You can remove only what you added.";
   const svcs = serviceList().filter(s=>!s.cancelled);
   $("hylist").innerHTML = svcs.map(s=>{
     const dt = parse(s.date), items = S.hymns.get(s.id)?.items||[];
-    const filled = items.filter(i=>i.num||i.title).length;
+    const filled = items.filter(i=>i.num||i.title).length + addsFor(s.id).filter(a=>a.kind==="hymn").length;
     const status = filled ? `<span class="tag full">${filled} hymn${filled===1?"":"s"}</span>` : `<span class="tag need">Not chosen</span>`;
     let body;
     if (S.hyEditing===s.id) {
       body = `<form class="hyform" data-svc="${s.id}">${ssPanelHtml(s)}${S.hyDraft.map(rowHtml).join("")}
         <div class="row"><button class="btn small" type="button" data-hact="addrow">+ Add hymn</button>${S.hyDraft.some(r=>r.extra||r.num||r.title||r.note||r.link)?`<button class="btn small danger" type="button" data-hact="clrall">Remove all hymns</button>`:""}</div>
         <div class="row"><button class="btn primary small" type="submit">Save hymns</button><button class="btn small" type="button" data-hact="cancel">Cancel</button></div></form>`;
-    } else if (filled) {
-      body = `<ol class="hyread">${ordered(items.filter(i=>i.num||i.title)).map(it=>
-        `<li><span class="r">${esc(labelOf(it))}</span><span class="hn">${it.num?hymnLabel(it):""}</span><span><b>${esc(it.title||"")}</b>${it.note?` <span class="muted">· ${esc(it.note)}</span>`:""}${listenLink(it)?` ${listenLink(it)}`:""}</span></li>`).join("")}</ol>`;
-    } else body = `<p class="muted" style="margin:0">${S.admin?"No hymns yet.":"Hymns haven't been chosen yet."}</p>`;
+    } else body = songPanelHtml(s, "hymns");
     const btns = S.hyEditing===s.id ? "" : `<div class="row">${S.admin?`<button class="btn small" data-hact="edit" data-svc="${s.id}">${filled?"Edit hymns":"Add hymns"}</button>`:""}${filled?`<button class="btn small" data-hact="copy" data-svc="${s.id}">Copy hymn list</button>`:""}${S.admin?`<a class="btn small" href="${esc(ssUrl(s.date))}" target="_blank" rel="noopener noreferrer">Sundays &amp; Seasons ↗</a>`:""}</div>`;
     return `<article class="card" style="--lc:${s.lc}"><div class="stripe" aria-hidden="true"></div><div class="cbody">
       <div class="chead"><div><div class="when">${fmtDay(dt)} · ${fmtTime(s.time)}</div><h3 class="title">${esc(s.name)}</h3></div>${status}</div>
@@ -791,6 +970,7 @@ $("hylist").addEventListener("click", async e=>{
 });
 $("hylist").addEventListener("toggle", e=>{ if (e.target.classList?.contains("ss")) S.ssOpen = e.target.open; }, true);
 $("hylist").addEventListener("submit", async e=>{
+  if (e.target.classList.contains("songadd")) return;
   e.preventDefault(); const id = e.target.dataset.svc;
   const items = readDraft().filter(r=>r.num||r.title).map(r=>{
     const it = {slot:r.slot, book:r.book, num:r.num.slice(0,10), title:r.title.slice(0,120), note:r.note.slice(0,120)};
@@ -918,6 +1098,7 @@ $("list").addEventListener("change", e=>{
   inp.hidden = !other; if (other) inp.focus(); else inp.value = "";
 });
 $("list").addEventListener("submit", async e=>{
+  if (e.target.classList.contains("songadd")) return;
   e.preventDefault(); const f=e.target, id=f.dataset.svc, slots={};
   for (const [r] of ROLES) slots[r] = Math.max(0, Math.min(8, Number($("e-"+r).value)||0));
   const data = {slots, time:$("e-time").value||"10:00", note:$("e-note").value.trim()};
@@ -951,6 +1132,8 @@ function demo(){
   S.signups.set(slotId(b,"singer",1),{uid:"x1",example:"Example singer"});
   S.signups.set(slotId(b,"drums",1),{uid:"x4",example:"Example drummer"});
   S.hymns.set(a,{items:[{slot:"gathering",book:"ELW",num:"853",title:"When Morning Gilds the Skies"},{slot:"day",book:"ELW",num:"659",title:"Will You Let Me Be Your Servant"},{slot:"sending",book:"ELW",num:"765",title:"Lord of All Hopefulness"}]});
+  S.adds.set("demo-1",{service:a, kind:"link", target:"ELW|659|will you let me be your servant", link:"https://www.youtube.com/results?search_query=Will+You+Let+Me+Be+Your+Servant", note:"Nice tempo", uid:"x1", name:"Example singer", at:"2026-11-01"});
+  S.adds.set("demo-2",{service:a, kind:"hymn", place:"Special Music", book:"Other", num:"", title:"Be Thou My Vision (guitar arrangement)", link:"", note:"Capo 2", uid:"x3", name:"Example guitarist", at:"2026-11-02"});
   S.named.set(slug("Example drummer"),{name:"Example drummer", dates:{[key(add(sun,14))]:"drums"}});
   renderAdmin(); render();
 }
@@ -1100,6 +1283,7 @@ async function boot(){
   db.collection("services").onSnapshot(snap=>{ S.services=new Map(snap.docs.map(d=>[d.id,d.data()])); renderAdmin(); render(); }, lost("the service list"));
   db.collection("signups").onSnapshot(snap=>{ S.signups=new Map(snap.docs.map(d=>[d.id,d.data()])); for (const v of S.signups.values()) if (v.uid && v.name) S.names[v.uid]=v.name; render(); }, lost("sign-ups"));
   db.collection("unavail").onSnapshot(snap=>{ S.unavail=new Map(snap.docs.map(d=>[d.id,d.data()])); for (const [k,v] of S.unavail) if (v?.name) S.names[k]=v.name; render(); }, lost("the availability calendar"));
+  db.collection("hymn_adds").onSnapshot(snap=>{ S.adds=new Map(snap.docs.map(d=>[d.id,d.data()])); S.addsMissing=false; render(); }, ()=>{ S.addsMissing=true; render(); });
   db.collection("hymns").onSnapshot(snap=>{ S.hymns=new Map(snap.docs.map(d=>[d.id,d.data()])); render(); }, lost("the hymn lists"));
   db.collection("unavail_named").onSnapshot(snap=>{ S.named=new Map(snap.docs.map(d=>[d.id,d.data()])); render(); }, ()=>{});
 }
